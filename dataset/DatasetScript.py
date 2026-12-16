@@ -1,148 +1,143 @@
-import json
-import os
-import random
-from datetime import datetime, timedelta
-import pandas as pd
+from pathlib import Path
 import numpy as np
+import pandas as pd
 
-SEED = 42
-random.seed(SEED)
-np.random.seed(SEED)
 
-OUT_DIR = "data/raw"
-os.makedirs(OUT_DIR, exist_ok=True)
+def main() -> None:
+    rng = np.random.default_rng(42)
+    out_dir = Path("dataset")
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-# 1. CUSTOMERS (2,000 rows)
-cities = [
-    ("Germany", "Baden-Württemberg", "Stuttgart", 48.7758, 9.1829),
-    ("Germany", "Baden-Württemberg", "Göppingen", 48.7035, 9.6528),
-    ("Germany", "Baden-Württemberg", "Tübingen", 48.5216, 9.0576),
-    ("Germany", "Bavaria", "Munich", 48.1351, 11.5820),
-    ("Germany", "Berlin", "Berlin", 52.5200, 13.4050),
-    ("Germany", "Hesse", "Frankfurt", 50.1109, 8.6821),
-    ("France", "Île-de-France", "Paris", 48.8566, 2.3522),
-    ("Netherlands", "North Holland", "Amsterdam", 52.3676, 4.9041),
-]
-segments = ["Consumer", "Corporate", "Home Office"]
-tiers = ["Bronze", "Silver", "Gold"]
-start_date = datetime(2024, 1, 1)
+    # 1. Products (Pareto skew + varied margins for scatter quadrants)
+    catalog = [
+        ("PRD-001", "Pro Analytics Suite", "Software", "BI Tools", 45.0, 240.0, 0.24),
+        ("PRD-002", "Cloud Sync Connector", "Software", "Integrations", 30.0, 160.0, 0.19),
+        ("PRD-003", "Enterprise Data Pack", "Software", "BI Tools", 80.0, 390.0, 0.16),
+        ("PRD-004", "Ergonomic Standing Desk", "Furniture", "Desks", 260.0, 520.0, 0.12),
+        ("PRD-005", "Mesh Task Chair", "Furniture", "Seating", 150.0, 310.0, 0.11),
+        ("PRD-006", "Acoustic Desk Divider", "Furniture", "Panels", 65.0, 125.0, 0.08),
+        ("PRD-007", "Monitor Arm Dual", "Furniture", "Accessories", 48.0, 110.0, 0.07),
+        ("PRD-008", "USB-C Dock Station", "Technology", "Hardware", 95.0, 185.0, 0.09),
+        ("PRD-009", "Noise-Canceling Headset", "Technology", "Audio", 75.0, 150.0, 0.06),
+        ("PRD-010", "4K Webcam Pro", "Technology", "Video", 55.0, 105.0, 0.04),
+        ("PRD-011", "Archival Paper Case", "Office Supplies", "Paper", 22.0, 34.0, 0.03),
+        ("PRD-012", "Thermal Label Printer", "Office Supplies", "Printers", 68.0, 96.0, 0.03),
+        ("PRD-013", "Security Key Pack", "Technology", "Security", 18.0, 42.0, 0.02),
+        ("PRD-014", "Cable Management Kit", "Office Supplies", "Organization", 8.0, 19.0, 0.02),
+    ]
+    products = pd.DataFrame(
+        catalog,
+        columns=[
+            "product_id",
+            "product_name",
+            "category",
+            "sub_category",
+            "unit_cost",
+            "list_price",
+            "base_weight",
+        ],
+    )
+    weights = products["base_weight"].to_numpy()
+    weights = weights / weights.sum()
 
-customers = []
-for cid in range(1, 2001):
-    country, state, city, lat, lon = random.choice(cities)
-    signup = start_date + timedelta(days=random.randint(0, 700))
-    customers.append({
-        "customer_id": f"CUST-{cid:04d}",
-        "customer_name": f"Customer_{cid}",
-        "segment": random.choices(segments, weights=[0.55, 0.30, 0.15])[0],
-        "loyalty_tier": random.choices(tiers, weights=[0.6, 0.3, 0.1])[0],
-        "country": country,
-        "state": state,
-        "city": city,
-        "latitude": lat,
-        "longitude": lon,
-        "signup_date": signup.strftime("%Y-%m-%d"),
+    # 2. Locations & Customers across 24 months (2024-01-01 to 2025-12-31)
+    locations = [
+        ("United States", "California", "San Francisco", "94107", "West"),
+        ("United States", "California", "Los Angeles", "90012", "West"),
+        ("United States", "New York", "New York", "10001", "East"),
+        ("United States", "Texas", "Austin", "78701", "Central"),
+        ("United States", "Illinois", "Chicago", "60601", "Central"),
+        ("Germany", "Baden-Württemberg", "Stuttgart", "70173", "South"),
+        ("Germany", "Bavaria", "Munich", "80331", "South"),
+        ("Germany", "Berlin", "Berlin", "10115", "North/East"),
+        ("Germany", "Hamburg", "Hamburg", "20095", "North/East"),
+    ]
+    segments = ["Consumer", "Corporate", "Home Office"]
+    start_date = pd.Timestamp("2024-01-01")
+    end_date = pd.Timestamp("2025-12-31")
+    total_days = (end_date - start_date).days
+
+    n_customers = 600
+    acq_offsets = rng.integers(0, total_days - 30, size=n_customers)
+    acq_dates = [start_date + pd.Timedelta(days=int(d)) for d in acq_offsets]
+    loc_idx = rng.integers(0, len(locations), size=n_customers)
+
+    customers = pd.DataFrame({
+        "customer_id": [f"CUST-{i+1:04d}" for i in range(n_customers)],
+        "acquisition_date": [d.strftime("%Y-%m-%d") for d in acq_dates],
+        "segment": rng.choice(segments, size=n_customers, p=[0.52, 0.30, 0.18]),
+        "country": [locations[i][0] for i in loc_idx],
+        "state": [locations[i][1] for i in loc_idx],
+        "city": [locations[i][2] for i in loc_idx],
+        "postal_code": [locations[i][3] for i in loc_idx],
+        "region": [locations[i][4] for i in loc_idx],
     })
-df_customers = pd.DataFrame(customers)
-df_customers.to_csv(f"{OUT_DIR}/customers.csv", index=False)
 
-# 2. PRODUCTS (120 rows - skewed popularity for Pareto 80/20)
-categories = {
-    "Electronics": ["Audio", "Accessories", "Monitors", "Storage"],
-    "Office Supplies": ["Paper", "Binders", "Art", "Storage"],
-    "Furniture": ["Chairs", "Desks", "Bookcases", "Lighting"],
-}
-products = []
-for pid in range(1, 121):
-    cat = random.choice(list(categories.keys()))
-    subcat = random.choice(categories[cat])
-    base_cost = round(random.uniform(8, 350), 2)
-    margin_mult = random.uniform(1.15, 1.85)
-    products.append({
-        "product_id": f"PROD-{pid:03d}",
-        "product_name": f"{subcat}_Item_{pid}",
-        "category": cat,
-        "sub_category": subcat,
-        "unit_cost": base_cost,
-        "unit_price": round(base_cost * margin_mult, 2),
-    })
-df_products = pd.DataFrame(products)
-df_products.to_csv(f"{OUT_DIR}/products.csv", index=False)
+    # 3. Orders with seasonality, repeat cohorts, funnel stages, and anomalies
+    all_days = pd.date_range(start_date, end_date, freq="D")
+    day_of_year = all_days.dayofyear.to_numpy()
+    # Annual wave + Q4 boost
+    seasonal_factor = 1.0 + 0.35 * np.sin(2 * np.pi * (day_of_year - 250) / 365.0)
+    seasonal_factor = np.where(all_days.month.isin([11, 12]), seasonal_factor * 1.35, seasonal_factor)
+    day_probs = seasonal_factor / seasonal_factor.sum()
 
-# 3. ORDERS BATCH 1 & BATCH 2 (with duplicates, bad rows, and schema evolution)
-prod_weights = np.array([1 / (i ** 0.85) for i in range(1, 121)])
-prod_weights /= prod_weights.sum()
+    order_rows = []
+    order_counter = 1
+    anomaly_dates = {
+        pd.Timestamp("2024-07-18"): 2.6,
+        pd.Timestamp("2025-02-11"): 0.2,
+        pd.Timestamp("2025-09-24"): 2.4,
+    }
 
-def make_orders(n_rows, start_id, min_days, max_days, evolved_schema=False):
-    rows = []
-    for i in range(n_rows):
-        cust = df_customers.iloc[random.randint(0, len(df_customers) - 1)]
-        prod_idx = np.random.choice(len(df_products), p=prod_weights)
-        prod = df_products.iloc[prod_idx]
-        signup_dt = datetime.strptime(cust["signup_date"], "%Y-%m-%d")
-        order_dt = signup_dt + timedelta(days=random.randint(min_days, max_days))
-        if order_dt > datetime(2026, 11, 30):
-            order_dt = datetime(2026, 11, 30) - timedelta(days=random.randint(0, 60))
-        qty = random.choices([1, 2, 3, 4, 5, 8], weights=[0.45, 0.25, 0.15, 0.08, 0.05, 0.02])[0]
-        discount = random.choices([0.0, 0.05, 0.10, 0.20], weights=[0.5, 0.25, 0.15, 0.10])[0]
-        row = {
-            "order_id": f"ORD-{start_id + i:06d}",
-            "customer_id": cust["customer_id"],
-            "product_id": prod["product_id"],
-            "order_timestamp": (order_dt + timedelta(hours=random.randint(0, 23), minutes=random.randint(0, 59))).isoformat(),
-            "quantity": qty,
-            "discount": discount,
-            "status": random.choices(["COMPLETED", "RETURNED", "CANCELLED"], weights=[0.88, 0.07, 0.05])[0],
-        }
-        if evolved_schema:
-            row["discount_code"] = random.choice(["NONE", "WELCOME10", "VIP20", "SUMMER"])
-            row["channel"] = random.choice(["Web", "Mobile App", "Partner"])
-        rows.append(row)
+    for cust_idx, cust in customers.iterrows():
+        acq_dt = acq_dates[cust_idx]
+        # Repeat purchase propensity creates cohorts over time
+        n_orders = int(rng.choice([1, 2, 3, 4, 5], p=[0.52, 0.22, 0.13, 0.08, 0.05]))
+        eligible_mask = all_days >= acq_dt
+        eligible_days = all_days[eligible_mask]
+        eligible_probs = day_probs[eligible_mask]
+        eligible_probs = eligible_probs / eligible_probs.sum()
 
-    df = pd.DataFrame(rows)
-    # Inject 1% exact duplicates + 1% quarantine edge cases (null customer_id or negative quantity)
-    dups = df.sample(frac=0.01, random_state=SEED)
-    df = pd.concat([df, dups], ignore_index=True)
-    bad_idx = df.sample(frac=0.01, random_state=SEED + 1).index
-    for idx in bad_idx[: len(bad_idx) // 2]:
-        df.loc[idx, "customer_id"] = None
-    for idx in bad_idx[len(bad_idx) // 2 :]:
-        df.loc[idx, "quantity"] = -3
-    return df
+        chosen_dates = rng.choice(eligible_days, size=n_orders, replace=True, p=eligible_probs)
+        for dt in chosen_dates:
+            dt_ts = pd.Timestamp(dt)
+            repeat_burst = int(anomaly_dates.get(dt_ts, 1.0)) if rng.random() < 0.35 else 1
+            for _ in range(repeat_burst):
+                prod = products.iloc[int(rng.choice(len(products), p=weights))]
+                qty = int(rng.integers(1, 6))
+                discount_pct = float(rng.choice([0.0, 0.05, 0.10, 0.15], p=[0.60, 0.20, 0.15, 0.05]))
+                unit_price = round(float(prod["list_price"]) * (1.0 - discount_pct), 2)
+                revenue = round(unit_price * qty, 2)
+                cost = round(float(prod["unit_cost"]) * qty, 2)
+                status = str(rng.choice(["Completed", "Returned", "Cancelled"], p=[0.88, 0.07, 0.05]))
+                stage = "Completed Order" if status == "Completed" else status
 
-df_b1 = make_orders(10000, 1, 0, 400, evolved_schema=False)
-df_b2 = make_orders(5000, 10001, 200, 700, evolved_schema=True)
-df_b1.to_csv(f"{OUT_DIR}/orders_batch1.csv", index=False)
-df_b2.to_csv(f"{OUT_DIR}/orders_batch2.csv", index=False)
+                order_rows.append({
+                    "order_id": f"ORD-{order_counter:06d}",
+                    "customer_id": cust["customer_id"],
+                    "product_id": prod["product_id"],
+                    "order_date": dt_ts.strftime("%Y-%m-%d"),
+                    "quantity": qty,
+                    "unit_price": unit_price,
+                    "discount_pct": discount_pct,
+                    "revenue": revenue,
+                    "cost": cost,
+                    "funnel_stage": stage,
+                    "order_status": status,
+                })
+                order_counter += 1
 
-# 4. CUSTOMER UPDATES (300 rows for SCD Type 1 / Type 2 MERGE)
-upd_sample = df_customers.sample(300, random_state=SEED).copy()
-upd_sample["loyalty_tier"] = upd_sample["loyalty_tier"].map({"Bronze": "Silver", "Silver": "Gold", "Gold": "Gold"})
-upd_sample["city"] = upd_sample["city"].apply(lambda c: "Berlin" if c != "Berlin" else "Munich")
-upd_sample["updated_at"] = "2026-10-15T10:00:00"
-upd_sample[["customer_id", "loyalty_tier", "city", "updated_at"]].to_csv(f"{OUT_DIR}/customer_updates.csv", index=False)
+    orders = pd.DataFrame(order_rows)
 
-# 5. CLICKSTREAM EVENTS JSONL (with funnel steps & late-arriving data)
-funnel = ["view", "cart", "checkout", "purchase"]
-base_stream_time = datetime(2026, 11, 1, 8, 0, 0)
-with open(f"{OUT_DIR}/clickstream_events.jsonl", "w") as f:
-    for eid in range(1, 25001):
-        cid = f"CUST-{random.randint(1, 2000):04d}"
-        pid = f"PROD-{random.randint(1, 120):03d}"
-        event_dt = base_stream_time + timedelta(seconds=random.randint(0, 86400 * 7))
-        # 5% of events arrive 15–90 minutes late
-        lag = random.randint(900, 5400) if random.random() < 0.05 else random.randint(1, 30)
-        arrival_dt = event_dt + timedelta(seconds=lag)
-        step = random.choices(funnel, weights=[0.50, 0.25, 0.15, 0.10])[0]
-        record = {
-            "event_id": f"EVT-{eid:06d}",
-            "customer_id": cid,
-            "product_id": pid,
-            "funnel_step": step,
-            "device": random.choice(["mobile", "desktop", "tablet"]),
-            "event_time": event_dt.isoformat(),
-            "arrival_time": arrival_dt.isoformat(),
-        }
-        f.write(json.dumps(record) + "\n")
+    customers.drop(columns=[], inplace=True)
+    products_out = products.drop(columns=["base_weight"])
 
-print("Generated all 5 datasets in data/raw/ successfully.")
+    customers.to_csv(out_dir / "customers.csv", index=False)
+    products_out.to_csv(out_dir / "products.csv", index=False)
+    orders.to_csv(out_dir / "orders.csv", index=False)
+
+    print(f"Generated {len(customers)} customers, {len(products_out)} products, {len(orders)} orders in {out_dir}/")
+
+
+if __name__ == "__main__":
+    main()
